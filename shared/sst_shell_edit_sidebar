@@ -8,6 +8,12 @@ IF Empty(@mode) THEN SET @mode = "" ENDIF
 IF Empty(@dispSurveyId) AND NOT Empty(@surveyId) THEN SET @dispSurveyId = @surveyId ENDIF
 IF Empty(@HOME_URL) AND NOT Empty(@hubUrl) THEN SET @HOME_URL = @hubUrl ENDIF
 
+SET @sstUserEmail = ""
+SET @sstUserLastName = ""
+SET @sstUserDisplayName = ""
+SET @sstUserDisplayEmail = ""
+SET @sstUserAvatarLetter = ""
+SET @environment = ""
 SET @editNavRows = LookupRows("bd_sst_page_navigation", "type", "cloudpage")
 SET @AUTOMATION_VIEW_URL = ""
 SET @CONTACTS_URL = ""
@@ -19,6 +25,7 @@ IF RowCount(@editNavRows) > 0 THEN
   IF Empty(@JOURNEY_VIEW_URL) THEN SET @JOURNEY_VIEW_URL = Field(@editNavRow, "ss_build_journey") ENDIF
   IF Empty(@AUTOMATION_VIEW_URL) THEN SET @AUTOMATION_VIEW_URL = Field(@editNavRow, "ss_view_automation") ENDIF
   IF Empty(@CONTACTS_URL) THEN SET @CONTACTS_URL = Trim(Field(@editNavRow, "ss_contacts")) ENDIF
+  SET @environment = Trim(Lowercase(Field(@editNavRow, "environment")))
 ENDIF
 IF Empty(@SURVEY_ANALYTICS_URL) THEN
   SET @editSurveyUrlRows = LookupRows("SST_SP_Survey_Url_DE", "user", "admin")
@@ -59,6 +66,78 @@ IF @buildNavActive == "journey" THEN SET @editNavJourneyActive = " active" ENDIF
 IF @buildNavActive == "performance" THEN SET @editNavPerformanceActive = " active" ENDIF
 IF @buildNavActive == "automation" THEN SET @editNavAutomationActive = " active" ENDIF
 ]%%
+<script runat="server" language="javascript">
+  Platform.Load("Core", "1.1");
+  (function () {
+    function trim(v) { return String(v == null ? "" : v).replace(/^\s+|\s+$/g, ""); }
+    function clean(v) { return trim(v).replace(/[<>&"']/g, ""); }
+    function titleWord(v) {
+      v = clean(v).replace(/[_-]+/g, " ");
+      if (!v) return "";
+      return v.charAt(0).toUpperCase() + v.substring(1);
+    }
+    function cookieEmail() {
+      var value = "";
+      try { value = Platform.Request.GetCookieValue("sst_user_email"); } catch (cookieEx) {}
+      if (!value) {
+        try {
+          var header = Platform.Request.GetRequestHeader("Cookie") || "";
+          var match = String(header).match(/(?:^|;\s*)sst_user_email=([^;]*)/);
+          if (match) value = match[1];
+        } catch (headerEx) {}
+      }
+      try { value = decodeURIComponent(String(value || "")); } catch (decodeEx) {}
+      value = trim(value).toLowerCase();
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : "";
+    }
+    function field(row, names) {
+      var i, v;
+      if (!row) return "";
+      for (i = 0; i < names.length; i++) {
+        try { v = Platform.Function.Field(row, names[i]); } catch (fieldEx) { v = ""; }
+        if (v == null || v === "") v = row[names[i]];
+        if (v != null && trim(v)) return trim(v);
+      }
+      return "";
+    }
+    function lookupLastName(email, environment) {
+      var tables = environment === "uat"
+        ? ["ENT.Contact_Salesforce_1", "ent.Contact", "Contact_Salesforce"]
+        : ["Contact_Salesforce", "ent.Contact", "ENT.Contact_Salesforce_1"];
+      var emailColumns = ["Email", "email", "EmailAddress"];
+      var ti, ci, rows, i, lastName;
+      for (ti = 0; ti < tables.length; ti++) {
+        for (ci = 0; ci < emailColumns.length; ci++) {
+          try {
+            rows = Platform.Function.LookupRows(tables[ti], emailColumns[ci], email);
+          } catch (lookupEx) {
+            continue;
+          }
+          if (!rows || typeof rows.length !== "number") continue;
+          for (i = 0; i < rows.length; i++) {
+            lastName = field(rows[i], ["LastName", "Last_Name", "lastname"]);
+            if (lastName) return clean(lastName);
+          }
+        }
+      }
+      return "";
+    }
+    var email = cookieEmail();
+    var environment = "";
+    try { environment = trim(Platform.Variable.GetValue("@environment")).toLowerCase(); } catch (envEx) {}
+    var lastName = email ? lookupLastName(email, environment) : "";
+    if (email && !lastName) {
+      var local = email.split("@")[0];
+      var parts = local.split(".");
+      lastName = titleWord(parts.length > 1 ? parts[parts.length - 1] : local);
+    }
+    Platform.Variable.SetValue("@sstUserEmail", email);
+    Platform.Variable.SetValue("@sstUserLastName", lastName);
+    Platform.Variable.SetValue("@sstUserDisplayName", lastName);
+    Platform.Variable.SetValue("@sstUserDisplayEmail", email);
+    Platform.Variable.SetValue("@sstUserAvatarLetter", lastName ? lastName.charAt(0).toUpperCase() : "");
+  })();
+</script>
 <style>
 .maker-sidebar{width:280px;background:#fff;border-right:1px solid #e5e7eb;display:flex;flex-direction:column;padding:28px 0;flex-shrink:0;box-shadow:0 1px 2px 0 rgba(0,0,0,0.05);height:100vh;overflow:hidden}
 .maker-sidebar .sidebar-logo{padding:0 20px;margin-bottom:12px;border-bottom:1px solid #eee5e5;padding-bottom:10px;align-self:center}

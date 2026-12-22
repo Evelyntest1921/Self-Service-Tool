@@ -7,6 +7,11 @@
   IF Empty(@environment) THEN SET @environment = "" ENDIF
   IF Empty(@environmentSwitchUrl) THEN SET @environmentSwitchUrl = "" ENDIF
   IF Empty(@envSwitchLabel) THEN SET @envSwitchLabel = "" ENDIF
+  SET @sstUserEmail = ""
+  SET @sstUserLastName = ""
+  SET @sstUserDisplayName = ""
+  SET @sstUserDisplayEmail = ""
+  SET @sstUserAvatarLetter = ""
   SET @envAltDisplayName = ""
   SET @envAltDisplayEmail = ""
   SET @envAltAvatarLetter = ""
@@ -66,6 +71,83 @@
   IF @activeNav == "journey_exit" THEN SET @navExitActive = " active" ENDIF
   IF @activeNav == "email_calendar" THEN SET @navCalendarActive = " active" ENDIF
   IF @activeNav == "survey_home" THEN SET @navSurveyHomeActive = " active" ENDIF
+]%%
+<script runat="server" language="javascript">
+  Platform.Load("Core", "1.1");
+  (function () {
+    function trim(v) { return String(v == null ? "" : v).replace(/^\s+|\s+$/g, ""); }
+    function clean(v) { return trim(v).replace(/[<>&"']/g, ""); }
+    function titleWord(v) {
+      v = clean(v).replace(/[_-]+/g, " ");
+      if (!v) return "";
+      return v.charAt(0).toUpperCase() + v.substring(1);
+    }
+    function cookieEmail() {
+      var value = "";
+      try { value = Platform.Request.GetCookieValue("sst_user_email"); } catch (cookieEx) {}
+      if (!value) {
+        try {
+          var header = Platform.Request.GetRequestHeader("Cookie") || "";
+          var match = String(header).match(/(?:^|;\s*)sst_user_email=([^;]*)/);
+          if (match) value = match[1];
+        } catch (headerEx) {}
+      }
+      try { value = decodeURIComponent(String(value || "")); } catch (decodeEx) {}
+      value = trim(value).toLowerCase();
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value : "";
+    }
+    function field(row, names) {
+      var i, v;
+      if (!row) return "";
+      for (i = 0; i < names.length; i++) {
+        try { v = Platform.Function.Field(row, names[i]); } catch (fieldEx) { v = ""; }
+        if (v == null || v === "") v = row[names[i]];
+        if (v != null && trim(v)) return trim(v);
+      }
+      return "";
+    }
+    function lookupLastName(email, environment) {
+      var tables = environment === "uat"
+        ? ["ENT.Contact_Salesforce_1", "ent.Contact", "Contact_Salesforce"]
+        : ["Contact_Salesforce", "ent.Contact", "ENT.Contact_Salesforce_1"];
+      var emailColumns = ["Email", "email", "EmailAddress"];
+      var ti, ci, rows, i, lastName;
+      for (ti = 0; ti < tables.length; ti++) {
+        for (ci = 0; ci < emailColumns.length; ci++) {
+          try {
+            rows = Platform.Function.LookupRows(tables[ti], emailColumns[ci], email);
+          } catch (lookupEx) {
+            continue;
+          }
+          if (!rows || typeof rows.length !== "number") continue;
+          for (i = 0; i < rows.length; i++) {
+            lastName = field(rows[i], ["LastName", "Last_Name", "lastname"]);
+            if (lastName) return clean(lastName);
+          }
+        }
+      }
+      return "";
+    }
+    var email = cookieEmail();
+    var environment = "";
+    try { environment = trim(Platform.Variable.GetValue("@environment")).toLowerCase(); } catch (envEx) {}
+    var lastName = email ? lookupLastName(email, environment) : "";
+    if (email && !lastName) {
+      var local = email.split("@")[0];
+      var parts = local.split(".");
+      lastName = titleWord(parts.length > 1 ? parts[parts.length - 1] : local);
+    }
+    Platform.Variable.SetValue("@sstUserEmail", email);
+    Platform.Variable.SetValue("@sstUserLastName", lastName);
+    Platform.Variable.SetValue("@sstUserDisplayName", lastName);
+    Platform.Variable.SetValue("@sstUserDisplayEmail", email);
+    Platform.Variable.SetValue("@sstUserAvatarLetter", lastName ? lastName.charAt(0).toUpperCase() : "");
+  })();
+</script>
+%%[
+  IF Empty(@sstUserDisplayName) THEN SET @sstUserDisplayName = @envDisplayName ENDIF
+  IF Empty(@sstUserDisplayEmail) THEN SET @sstUserDisplayEmail = @envDisplayEmail ENDIF
+  IF Empty(@sstUserAvatarLetter) THEN SET @sstUserAvatarLetter = @envAvatarLetter ENDIF
 ]%%
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
@@ -391,6 +473,7 @@ body {
 .user-email {
   color: var(--gray-500);
   font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .main-content {
   flex: 1;
@@ -528,10 +611,10 @@ body {
   </nav>
     <div class="sidebar-footer">
       <div class="sidebar-user">
-        <div class="user-avatar">%%=v(@envAvatarLetter)=%%</div>
+        <div class="user-avatar">%%=v(@sstUserAvatarLetter)=%%</div>
         <div class="user-info">
           <div class="sidebar-user-title-row">
-            <div class="user-name">%%=v(@envDisplayName)=%%</div>
+            <div class="user-name">%%=v(@sstUserDisplayName)=%%</div>
 %%[ IF NOT Empty(@environmentSwitchUrl) AND NOT Empty(@envAltDisplayName) THEN ]%%
             <label for="sstEnvModalOpen" class="sidebar-env-toggle" id="sidebarEnvToggle" aria-label="%%=v(@envSwitchLabel)=%%" title="%%=v(@envSwitchLabel)=%%">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -540,7 +623,7 @@ body {
             </label>
 %%[ ENDIF ]%%
           </div>
-          <div class="user-email">%%=v(@envDisplayEmail)=%%</div>
+          <div class="user-email">%%=v(@sstUserDisplayEmail)=%%</div>
         </div>
       </div>
     </div>

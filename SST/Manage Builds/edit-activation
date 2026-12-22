@@ -3589,6 +3589,27 @@ Manage Build
   function alertEmailValue() {
     return String(byId("actAlertEmail").value || "").trim();
   }
+  function savedUserEmail() {
+    var match = document.cookie.match(/(?:^|;\s*)sst_user_email=([^;]*)/);
+    if (!match) {
+      return "";
+    }
+    try {
+      return decodeURIComponent(match[1]).trim().toLowerCase();
+    } catch (cookieEx) {
+      return "";
+    }
+  }
+  function saveUserEmailCookie() {
+    var email = alertEmailValue().toLowerCase();
+    if (alertChoice !== "yes" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return;
+    }
+    document.cookie =
+      "sst_user_email=" + encodeURIComponent(email) +
+      "; Max-Age=31536000; Path=/; SameSite=Lax" +
+      (window.location.protocol === "https:" ? "; Secure" : "");
+  }
   function alertEmailGate() {
     if (!alertChoice) {
       return "Choose Yes or No to continue.";
@@ -4084,6 +4105,9 @@ Manage Build
         show(current - 1);
       }
     } else if (!gateFor(stepName(current)) && current < panels.length - 1) {
+      if (stepName(current) === "alert-email") {
+        saveUserEmailCookie();
+      }
       show(current + 1);
     }
   });
@@ -4106,7 +4130,10 @@ Manage Build
       startRun();
     }
   });
-  byId("actAlertEmail").value = D.alertEmail || "";
+  byId("actAlertEmail").value = D.alertEmail || savedUserEmail();
+  if (!D.alertEmail && byId("actAlertEmail").value) {
+    alertChoice = "yes";
+  }
   byId("actAlertEmail").addEventListener("input", updateNav);
   byId("actAlertYes").addEventListener("click", function () {
     alertChoice = "yes";
