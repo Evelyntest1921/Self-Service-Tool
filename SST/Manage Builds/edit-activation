@@ -2459,7 +2459,29 @@ function actionPublishStatus(sub, token, jid, statusId) {
   return out;
 }
 
-function actionSaveSchedule(sub, token) {
+function saveAutomationStartDate(jid, easternStart) {
+  var startMs = easternFormValueToUtcMs(easternStart);
+  if (startMs < 0) {
+    return { ok: false, msg: "The chosen automation start date could not be read." };
+  }
+  try {
+    Platform.Function.UpsertData(
+      "Bd_journey_analytics",
+      ["journeyId"],
+      [strTrim(jid)],
+      ["AutomationStartDate", "updateDate"],
+      [new Date(startMs), new Date()]
+    );
+    return { ok: true, msg: "" };
+  } catch (startDateEx) {
+    return {
+      ok: false,
+      msg: "Could not store AutomationStartDate: " + (startDateEx.message || String(startDateEx))
+    };
+  }
+}
+
+function actionSaveSchedule(sub, token, jid) {
   var input = readScheduleInput();
   var valid = validateScheduleInput(input, SAVE_SCHEDULE_MIN_LEAD_MS);
   if (!valid.ok) {
@@ -2470,6 +2492,11 @@ function actionSaveSchedule(sub, token) {
     return { ok: false, msg: auto.msg };
   }
   if (auto.active) {
+    var activeStart = scheduleStartFromAutomation(auto.obj) || input.start;
+    var activeSaved = saveAutomationStartDate(jid, activeStart);
+    if (!activeSaved.ok) {
+      return { ok: false, msg: activeSaved.msg };
+    }
     return { ok: true, msg: "The automation schedule is already active." };
   }
   if (auto.running) {
@@ -2497,6 +2524,13 @@ function actionSaveSchedule(sub, token) {
         soapFaultText(paused.body)
     };
   }
+  var savedStart = saveAutomationStartDate(jid, input.start);
+  if (!savedStart.ok) {
+    return {
+      ok: false,
+      msg: "The schedule was saved, but the start date was not stored. " + savedStart.msg
+    };
+  }
   return { ok: true, msg: "Schedule saved." };
 }
 
@@ -2517,6 +2551,12 @@ function actionStartAutomation(sub, token, jid) {
   }
   if (auto.active) {
     Platform.Variable.SetValue("@logAutomationStatus", "Scheduled");
+    var activeInput = readScheduleInput();
+    var activeStart = scheduleStartFromAutomation(auto.obj) || activeInput.start;
+    var activeSaved = saveAutomationStartDate(jid, activeStart);
+    if (!activeSaved.ok) {
+      return { ok: false, msg: activeSaved.msg };
+    }
     return { ok: true, msg: "The automation schedule is already active." };
   }
   if (auto.running) {
@@ -2546,6 +2586,13 @@ function actionStartAutomation(sub, token, jid) {
     };
   }
   Platform.Variable.SetValue("@logAutomationStatus", "Scheduled");
+  var savedStart = saveAutomationStartDate(jid, input.start);
+  if (!savedStart.ok) {
+    return {
+      ok: false,
+      msg: "The automation schedule is active, but the start date was not stored. " + savedStart.msg
+    };
+  }
   return { ok: true, msg: "Automation schedule is active." };
 }
 
@@ -2636,7 +2683,7 @@ function runAction(action, sub, token, jid) {
       return { ok: false, msg: "This build has no automation to schedule." };
     }
     if (action === "saveschedule") {
-      return actionSaveSchedule(sub, token);
+      return actionSaveSchedule(sub, token, jid);
     }
     return actionStartAutomation(sub, token, jid);
   }
