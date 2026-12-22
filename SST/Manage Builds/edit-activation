@@ -3107,6 +3107,24 @@ Manage Build
 </section>
 %%[ ENDIF ]%%
 
+%%[ IF @isStackBuild == "true" THEN ]%%
+<section class="panel act-panel" data-step="after-hours" data-title="After hours" hidden>
+ <h2 class="panel-title">Check the activation time</h2>
+ <p class="flow-hint">Business hours are 8:00 AM to 5:00 PM Eastern.</p>
+ <div class="banner warn" id="afterHoursMsg" hidden></div>
+ <div class="banner good" id="afterHoursOkMsg" hidden></div>
+ <label class="act-check" id="afterHoursAckWrap" hidden>
+  <input type="checkbox" id="afterHoursAck">
+  <span id="afterHoursAckText"></span>
+ </label>
+ <div class="act-nav">
+  <button type="button" class="btn-sst-outline" data-act-back>Back</button>
+  <span class="act-nav-spacer"></span>
+  <button type="button" class="btn-sst-black" data-act-next id="afterHoursNextBtn">Continue</button>
+ </div>
+</section>
+%%[ ENDIF ]%%
+
 <section class="panel act-panel" data-step="alert-email" data-title="Alert email" hidden>
  <h2 class="panel-title">Alert email</h2>
  <p class="flow-hint">Would you like to be alerted if a journey fails or succeeds?</p>
@@ -3460,6 +3478,67 @@ Manage Build
     }
     return "";
   }
+  function afterHoursInfo() {
+    var start = scheduleEditable() ? byId("actStart").value : D.schedule && D.schedule.start;
+    var match = String(start || "").match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!match) {
+      return { known: false, afterHours: false, start: start || "" };
+    }
+    var minutes = parseInt(match[4], 10) * 60 + parseInt(match[5], 10);
+    return {
+      known: true,
+      start: start,
+      afterHours: minutes < 8 * 60 || minutes > 17 * 60
+    };
+  }
+  function renderAfterHours() {
+    if (stepIndex("after-hours") < 0) {
+      return;
+    }
+    var info = afterHoursInfo();
+    var warn = byId("afterHoursMsg");
+    var ok = byId("afterHoursOkMsg");
+    var ackWrap = byId("afterHoursAckWrap");
+    var nextBtn = byId("afterHoursNextBtn");
+    if (!info.known) {
+      warn.hidden = false;
+      warn.textContent = "The activation time could not be checked. Go back to Schedule and choose a start date and time.";
+      ok.hidden = true;
+      ackWrap.hidden = true;
+      nextBtn.textContent = "Continue";
+      return;
+    }
+    if (info.afterHours) {
+      warn.hidden = false;
+      warn.innerHTML =
+        "<strong>This schedule activates after hours.</strong> It starts " +
+        esc(formatStamp(info.start)) +
+        " Eastern, which is before 8:00 AM or after 5:00 PM. Confirm below if you want to continue with this time.";
+      ok.hidden = true;
+      ackWrap.hidden = false;
+      byId("afterHoursAckText").textContent =
+        "I understand this schedule activates after hours at " + formatStamp(info.start) + " Eastern and I want to continue.";
+      nextBtn.textContent = "Confirm and continue";
+    } else {
+      warn.hidden = true;
+      ok.hidden = false;
+      ok.textContent =
+        "This schedule activates during business hours. It starts " + formatStamp(info.start) + " Eastern.";
+      ackWrap.hidden = true;
+      byId("afterHoursAck").checked = false;
+      nextBtn.textContent = "Continue";
+    }
+  }
+  function afterHoursGate() {
+    var info = afterHoursInfo();
+    if (!info.known) {
+      return "blocked";
+    }
+    if (info.afterHours && !byId("afterHoursAck").checked) {
+      return "blocked";
+    }
+    return "";
+  }
   function alertEmailValue() {
     return String(byId("actAlertEmail").value || "").trim();
   }
@@ -3572,10 +3651,12 @@ Manage Build
         "The start saved with this build, " + formatStamp(s.start) + " Eastern, has already passed. Pick a new start to continue.";
     }
     byId("schedForm").addEventListener("input", function () {
+      byId("afterHoursAck").checked = false;
       syncScheduleFields();
       updateNav();
     });
     byId("schedForm").addEventListener("change", function () {
+      byId("afterHoursAck").checked = false;
       syncScheduleFields();
       updateNav();
     });
@@ -3591,6 +3672,9 @@ Manage Build
     }
     if (name === "schedule") {
       return scheduleGate();
+    }
+    if (name === "after-hours") {
+      return afterHoursGate();
     }
     if (name === "alert-email") {
       return alertEmailGate();
@@ -3654,6 +3738,9 @@ Manage Build
     for (i = 0; i < panels.length; i++) {
       panels[i].hidden = i !== index;
     }
+    if (stepName(index) === "after-hours") {
+      renderAfterHours();
+    }
     if (stepName(index) === "activate") {
       renderFinal();
     }
@@ -3687,6 +3774,13 @@ Manage Build
     rows.push(["Audience", audienceSummary()]);
     if (D.isStack) {
       rows.push(["Schedule", describeSchedule()]);
+      var afterHours = afterHoursInfo();
+      rows.push([
+        "After hours",
+        afterHours.afterHours
+          ? "Confirmed. Activation starts after hours at " + formatStamp(afterHours.start) + " Eastern."
+          : "Activation starts during business hours."
+      ]);
     }
     rows.push(["Alerts", alertChoice === "yes" ? alertEmailValue() : "No alert email"]);
     var html = "";
@@ -3947,6 +4041,9 @@ Manage Build
     }
   });
   byId("audAck").addEventListener("change", updateNav);
+  if (byId("afterHoursAck")) {
+    byId("afterHoursAck").addEventListener("change", updateNav);
+  }
   byId("audClearBtn").addEventListener("click", function () {
     var a = D.audience;
     if (!confirm("Delete all " + plural(a.rowCount, "contact", "contacts") + " from " + (a.deName || "the entry data extension") + "? This cannot be undone. The automation adds contacts back the next time it runs.")) {
